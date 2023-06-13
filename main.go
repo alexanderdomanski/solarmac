@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/ioutil"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -107,6 +108,7 @@ func macMenuBar() {
 		measurements, err := getMeasurements(URL, USERNAME, PASSWORD)
 
 		if err != nil {
+			log.Println(err)
 			continue
 		}
 
