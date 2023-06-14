@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io/ioutil"
 	"log"
@@ -63,7 +62,7 @@ func extractValue(data string, regex string) (string, error) {
 		value := match[1]
 		return value, nil
 	} else {
-		return "", errors.New("Value not found")
+		return "", fmt.Errorf("Value not found")
 	}
 }
 
@@ -73,12 +72,12 @@ func extractMeasurements(data string, measurementDefinitions []measurementDefini
 	for _, definition := range measurementDefinitions {
 		value, err := extractValue(data, definition.regex)
 		if err != nil {
-			return nil, errors.New("Could not extract value")
+			return nil, fmt.Errorf("Could not extract value")
 		}
 
 		f, err := strconv.ParseFloat(value, 64)
 		if err != nil {
-			return nil, errors.New("Could not parse measurement to float")
+			return nil, fmt.Errorf("Could not parse measurement to float")
 		}
 
 		result[definition.key] = f
