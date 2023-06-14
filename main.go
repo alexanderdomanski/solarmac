@@ -6,17 +6,11 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"solarmac/config"
 	"strconv"
 	"time"
 
 	"github.com/caseymrm/menuet"
-)
-
-const (
-	URL         = "http://192.168.4.140/status.html"
-	USERNAME    = "admin"
-	PASSWORD    = "admin"
-	UPDATE_TIME = 5 * time.Second
 )
 
 type measurementDefinition struct {
@@ -102,9 +96,9 @@ func getSunPowerEmoji(power float64) string {
 	}
 }
 
-func macMenuBar() {
+func macMenuBar(cfg *config.Config) {
 	for {
-		measurements, err := getMeasurements(URL, USERNAME, PASSWORD)
+		measurements, err := getMeasurements(cfg.URL, cfg.Username, cfg.Password)
 
 		if err != nil {
 			log.Println(err)
@@ -123,7 +117,7 @@ func macMenuBar() {
 
 		menuet.App().Label = "Bla"
 
-		time.Sleep(UPDATE_TIME)
+		time.Sleep(cfg.UpdateTimeSec)
 	}
 }
 
@@ -144,7 +138,13 @@ func getMeasurements(url string, username string, password string) (map[string]f
 }
 
 func main() {
-	go macMenuBar()
+	cfg, err := config.Load()
+
+	if err != nil {
+		log.Fatalln(err)
+	}
+
+	go macMenuBar(cfg)
 	menuet.App().RunApplication()
 
 	// // Convert the list of structs to JSON
