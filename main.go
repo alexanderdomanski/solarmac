@@ -9,6 +9,8 @@ import (
 )
 
 func main() {
+	log.Println("Starting solarmac ...")
+
 	cfg, err := config.Load()
 
 	if err != nil {
