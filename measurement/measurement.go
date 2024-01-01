@@ -2,7 +2,7 @@ package measurement
 
 import (
 	"fmt"
-	"io/ioutil"
+	"io"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -34,7 +34,7 @@ func fetchUrlWithBasicAuth(url string, username string, password string) (string
 	defer resp.Body.Close()
 
 	// Read the response body into a string
-	body, err := ioutil.ReadAll(resp.Body)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err
 	}
