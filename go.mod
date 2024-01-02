@@ -1,4 +1,4 @@
-module solarmac
+module go.domanski.cloud/solarmac
 
 go 1.20
 

@@ -3,9 +3,10 @@ package menubar
 import (
 	"fmt"
 	"log"
-	"solarmac/config"
-	"solarmac/measurement"
 	"time"
+
+	"go.domanski.cloud/solarmac/internal/config"
+	"go.domanski.cloud/solarmac/internal/measurement"
 
 	"github.com/caseymrm/menuet"
 )
