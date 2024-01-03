@@ -3,6 +3,7 @@ package measurement
 import (
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -71,6 +72,8 @@ func extractMeasurements(data string, measurementDefinitions []measurementDefini
 
 		result[definition.key] = f
 	}
+
+	log.Printf("Got %+v", result)
 
 	return result, nil
 }
