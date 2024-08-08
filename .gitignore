@@ -2,7 +2,7 @@
 # https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
 #
 # Binaries for programs and plugins
-solarmac
+/solarmac
 *.exe
 *.exe~
 *.dll
@@ -20,3 +20,6 @@ solarmac
 
 # Go workspace file
 go.work
+
+# IntelliJ
+.idea/
