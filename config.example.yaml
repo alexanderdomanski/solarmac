@@ -1,0 +1,4 @@
+url: "http://192.168.1.100/status.html"
+username: "admin"
+password: "admin"
+update_time_s: 5

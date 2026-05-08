@@ -1,0 +1,65 @@
+version: '3'
+
+tasks:
+  default:
+    desc: Show available tasks
+    cmds:
+      - task --list
+
+  build:
+    desc: Build the application
+    cmds:
+      - go build -o solarmac ./cmd/solarmac
+
+  run:
+    desc: Build and run the application
+    deps: [build]
+    cmds:
+      - ./solarmac
+
+  test:
+    desc: Run all tests
+    cmds:
+      - go test -v ./...
+
+  test-cover:
+    desc: Run tests with coverage
+    cmds:
+      - go test -cover ./...
+      - go test -coverprofile=coverage.out ./...
+      - go tool cover -html=coverage.out -o coverage.html
+
+  lint:
+    desc: Run linters
+    cmds:
+      - go vet ./...
+      - gofmt -l .
+
+  fmt:
+    desc: Format code
+    cmds:
+      - gofmt -w .
+
+  clean:
+    desc: Clean build artifacts
+    cmds:
+      - rm -f solarmac
+      - rm -f coverage.out coverage.html
+
+  deps:
+    desc: Download dependencies
+    cmds:
+      - go mod download
+      - go mod tidy
+
+  install:
+    desc: Install the application
+    cmds:
+      - go install ./cmd/solarmac
+
+  check:
+    desc: Run all checks (fmt, vet, test)
+    cmds:
+      - task: fmt
+      - task: lint
+      - task: test

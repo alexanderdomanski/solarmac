@@ -1,0 +1,127 @@
+= Solarmac
+
+A macOS menu bar application for monitoring solar panel power generation in real-time.
+
+== Features
+
+* Displays current power output with emoji indicators
+* Shows daily energy production
+* Polls solar inverter at configurable intervals
+* Minimal, unobtrusive menu bar interface
+
+== Requirements
+
+* macOS
+* Go 1.22.0 or later
+* Solar inverter with web status page
+
+== Installation
+
+[source,bash]
+----
+go build -o solarmac ./cmd/solarmac
+----
+
+== Configuration
+
+Create a configuration file at `~/.solarmac/config.yaml`:
+
+[source,yaml]
+----
+url: "http://192.168.1.100/status.html"
+username: "admin"
+password: "admin"
+update_time_s: 5
+----
+
+See `config.example.yaml` for a template.
+
+=== Configuration Options
+
+* `url` - URL of your solar inverter's status page
+* `username` - Basic authentication username (default: "admin")
+* `password` - Basic authentication password (default: "admin")
+* `update_time_s` - Polling interval in seconds (default: 5)
+
+== Usage
+
+[source,bash]
+----
+./solarmac
+----
+
+The application will start and display solar power data in your menu bar.
+
+== Power Indicators
+
+The emoji indicates current power output:
+
+* ☀️ - High power (≥600W)
+* 🌤️ - Good power (≥400W)
+* ⛅️ - Moderate power (≥200W)
+* 🌥️ - Low power (≥100W)
+* ☁️ - Minimal power (≥10W)
+* 🌚 - No power (<10W)
+
+== Development
+
+=== Prerequisites
+
+* Go 1.22.0 or later
+* https://taskfile.dev[Task] (optional, for task automation)
+
+=== Building from Source
+
+[source,bash]
+----
+go build -o solarmac ./cmd/solarmac
+----
+
+Or using Task:
+
+[source,bash]
+----
+task build
+----
+
+=== Available Tasks
+
+Run `task` or `task --list` to see all available tasks:
+
+* `task build` - Build the application
+* `task run` - Build and run the application
+* `task test` - Run all tests
+* `task test-cover` - Run tests with coverage report
+* `task lint` - Run linters (go vet, gofmt)
+* `task fmt` - Format code
+* `task clean` - Clean build artifacts
+* `task deps` - Download and tidy dependencies
+* `task check` - Run all checks (fmt, vet, test)
+
+=== Running Tests
+
+[source,bash]
+----
+go test ./...
+# or
+task test
+----
+
+=== Project Structure
+
+[source]
+----
+.
+├── cmd/solarmac/          # Application entry point
+├── internal/
+│   ├── config/            # Configuration loading
+│   ├── measurement/       # Solar metrics extraction
+│   └── menubar/           # macOS menu bar integration
+├── config.example.yaml    # Example configuration
+├── Taskfile.yml          # Task automation
+└── README.adoc           # This file
+----
+
+== License
+
+BSD 2-Clause License. See LICENSE file for details.
