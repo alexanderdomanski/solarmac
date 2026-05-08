@@ -1,3 +1,5 @@
+// Package measurement retrieves and parses solar power metrics from inverter status pages.
+// It extracts current power, daily energy, and total energy values via HTTP requests.
 package measurement
 
 import (
@@ -7,67 +9,84 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"time"
 )
 
-type measurementDefinition struct {
-	key   string
-	regex string
+// Measurement key constants for accessing values in the returned map.
+const (
+	KeyPowerNow    = "power_now_W"
+	KeyEnergyToday = "energy_today_kWh"
+	KeyEnergyTotal = "energy_total_kWh"
+)
+
+// httpClient is reused across all HTTP requests for connection pooling and efficiency.
+var httpClient = &http.Client{
+	Timeout: 10 * time.Second,
 }
 
-func fetchUrlWithBasicAuth(url string, username string, password string) (string, error) {
-	// Create a new HTTP client
-	client := &http.Client{}
+// Pre-compiled regex patterns for extracting measurements.
+var (
+	rePowerNow    = regexp.MustCompile(`var webdata_now_p = "([^"]+)";`)
+	reEnergyToday = regexp.MustCompile(`var webdata_today_e = "([^"]+)";`)
+	reEnergyTotal = regexp.MustCompile(`var webdata_total_e = "([^"]+)";`)
+)
 
-	// Create a new HTTP request
+// measurementDefinition defines a key and compiled regex pattern for extracting a measurement value.
+type measurementDefinition struct {
+	key   string
+	regex *regexp.Regexp
+}
+
+// fetchUrlWithBasicAuth performs an HTTP GET request with basic authentication.
+func fetchUrlWithBasicAuth(client *http.Client, url string, username string, password string) (string, error) {
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
 		return "", err
 	}
 
-	// Set Basic Authentication headers
 	req.SetBasicAuth(username, password)
 
-	// Send the request
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 
-	// Read the response body into a string
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("unexpected status code: %d", resp.StatusCode)
+	}
+
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return "", err
 	}
 
-	// Print the response body
 	return string(body), nil
 }
 
-func extractValue(data string, regex string) (string, error) {
-	re := regexp.MustCompile(regex)
+// extractValue extracts the first captured group from a regex match in the data string.
+func extractValue(data string, re *regexp.Regexp) (string, error) {
 	match := re.FindStringSubmatch(data)
 
 	if len(match) >= 2 {
-		value := match[1]
-		return value, nil
-	} else {
-		return "", fmt.Errorf("Value not found")
+		return match[1], nil
 	}
+	return "", fmt.Errorf("value not found")
 }
 
+// extractMeasurements parses multiple measurement values from data using regex patterns.
 func extractMeasurements(data string, measurementDefinitions []measurementDefinition) (map[string]float64, error) {
 	result := make(map[string]float64)
 
 	for _, definition := range measurementDefinitions {
 		value, err := extractValue(data, definition.regex)
 		if err != nil {
-			return nil, fmt.Errorf("Could not extract value")
+			return nil, fmt.Errorf("could not extract value for key %s: %w", definition.key, err)
 		}
 
 		f, err := strconv.ParseFloat(value, 64)
 		if err != nil {
-			return nil, fmt.Errorf("Could not parse measurement to float")
+			return nil, fmt.Errorf("could not parse measurement %s to float: %w", definition.key, err)
 		}
 
 		result[definition.key] = f
@@ -78,17 +97,24 @@ func extractMeasurements(data string, measurementDefinitions []measurementDefini
 	return result, nil
 }
 
+// GetMeasurements retrieves solar power metrics from the inverter status page.
+// Returns a map with keys: KeyPowerNow, KeyEnergyToday, KeyEnergyTotal.
 func GetMeasurements(url string, username string, password string) (map[string]float64, error) {
-	// Get contents of status site
-	statusSite, err := fetchUrlWithBasicAuth(url, username, password)
+	return GetMeasurementsWithClient(httpClient, url, username, password)
+}
+
+// GetMeasurementsWithClient retrieves solar power metrics using the provided HTTP client.
+// This allows for testing with mock clients.
+func GetMeasurementsWithClient(client *http.Client, url string, username string, password string) (map[string]float64, error) {
+	statusSite, err := fetchUrlWithBasicAuth(client, url, username, password)
 	if err != nil {
 		return nil, err
 	}
 
 	measurementDefinitions := []measurementDefinition{
-		{"power_now_W", `var webdata_now_p = "([^"]+)";`},
-		{"energy_today_kWh", `var webdata_today_e = "([^"]+)";`},
-		{"energy_total_kWh", `var webdata_total_e = "([^"]+)";`},
+		{KeyPowerNow, rePowerNow},       // Current power in watts
+		{KeyEnergyToday, reEnergyToday}, // Today's energy in kWh
+		{KeyEnergyTotal, reEnergyTotal}, // Total lifetime energy in kWh
 	}
 
 	return extractMeasurements(statusSite, measurementDefinitions)
