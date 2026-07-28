@@ -352,22 +352,25 @@ func TestSubscribeReportsEntitiesHomeAssistantDoesNotKnow(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	var missing []string
+	missing := make(chan []string, 1)
 	client := New(wsURL(server), testToken)
-	client.OnMissing = func(entities []string) { missing = append([]string{}, entities...) }
+	client.OnMissing = func(entities []string) {
+		select {
+		case missing <- append([]string{}, entities...):
+		default:
+		}
+	}
 
 	c := newCollector()
 	go client.Subscribe(ctx, []string{"sensor.pv", "sensor.grid", "sensor.typo"}, c.onUpdate)
-	c.wait(t, 1)
 
-	// Give the callback a moment; it fires right after the initial state.
-	deadline := time.Now().Add(2 * time.Second)
-	for len(missing) == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-
-	if len(missing) != 1 || missing[0] != "sensor.typo" {
-		t.Errorf("missing = %v, want [sensor.typo]", missing)
+	select {
+	case got := <-missing:
+		if len(got) != 1 || got[0] != "sensor.typo" {
+			t.Errorf("missing = %v, want [sensor.typo]", got)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("OnMissing was not called")
 	}
 }
 

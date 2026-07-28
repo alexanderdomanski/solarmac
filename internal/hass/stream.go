@@ -117,7 +117,30 @@ func (c *Client) Subscribe(ctx context.Context, entities []string, onUpdate func
 		return err
 	}
 
-	return c.stream(ctx, conn, entities, onUpdate)
+	// The watchdog cancels this context when the connection stops answering, which makes
+	// the blocked read return so Subscribe can report the real reason.
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	pongs := make(chan struct{}, 1)
+	watchdog := make(chan error, 1)
+
+	go c.watchPing(streamCtx, conn, pongs, func(err error) {
+		select {
+		case watchdog <- err:
+		default:
+		}
+		cancel()
+	})
+
+	err = c.stream(streamCtx, conn, entities, onUpdate, pongs)
+
+	select {
+	case pingErr := <-watchdog:
+		return pingErr
+	default:
+		return err
+	}
 }
 
 // dial opens the websocket connection.
@@ -207,8 +230,9 @@ func (e *wsError) text() string {
 	return fmt.Sprintf("%s (%s)", e.Message, e.Code)
 }
 
-// stream reads events and reports the merged state after every change.
-func (c *Client) stream(ctx context.Context, conn *websocket.Conn, entities []string, onUpdate func(map[string]State)) error {
+// stream reads events and reports the merged state after every change. It also forwards
+// pongs to the watchdog, because it owns the connection's only reader.
+func (c *Client) stream(ctx context.Context, conn *websocket.Conn, entities []string, onUpdate func(map[string]State), pongs chan<- struct{}) error {
 	states := map[string]State{}
 	reportedMissing := false
 
@@ -217,6 +241,16 @@ func (c *Client) stream(ctx context.Context, conn *websocket.Conn, entities []st
 		if err != nil {
 			return fmt.Errorf("read event: %w", err)
 		}
+
+		if msg.Type == "pong" {
+			select {
+			case pongs <- struct{}{}:
+			default:
+			}
+
+			continue
+		}
+
 		if msg.Type != "event" || msg.ID != subscriptionID {
 			continue
 		}

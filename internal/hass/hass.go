@@ -31,6 +31,14 @@ type Client struct {
 	// OnMissing, if set, is called once per subscription with the entities Home
 	// Assistant does not know. See the OnMissing type for why this is needed.
 	OnMissing OnMissing
+
+	// Backoff controls the waits between reconnection attempts in Stream.
+	Backoff backoff
+
+	// PingInterval and PingTimeout configure the keepalive watchdog. Zero values fall
+	// back to defaults.
+	PingInterval time.Duration
+	PingTimeout  time.Duration
 }
 
 // New returns a Client for a Home Assistant base URL such as "http://192.168.13.10:8123".
