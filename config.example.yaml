@@ -48,6 +48,10 @@ homeassistant:
   # Prefer an IP address: a .local name may not resolve while a VPN is connected.
   url: "http://192.168.13.10:8123"
 
+  # How values are read: websocket subscribes to changes and shows them immediately,
+  # rest polls every entity at update_time_s. websocket is the default.
+  transport: websocket
+
   # Long-lived access token, kept in its own file so this configuration can be shared.
   # Create one in Home Assistant under Profile, Security, Long-lived access tokens.
   # Alternatively set "token:" directly, which puts the credential in this file.

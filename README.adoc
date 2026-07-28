@@ -6,8 +6,8 @@ Home Assistant or scraped from an inverter's HTML status page.
 == Features
 
 * Any number of values in the menu bar title and in the dropdown
-* Two sources: the Home Assistant REST API, or an HTML status page read with
-  regular expressions you supply
+* Two sources: Home Assistant, which pushes state changes over a websocket, or an
+  HTML status page read with regular expressions you supply
 * Configurable emoji ramps — thresholds are yours, so a 14 kW rooftop array and a
   600 W balcony module are both described accurately
 * A setup wizard that finds your Home Assistant entities and writes the configuration
@@ -128,6 +128,9 @@ homeassistant:
 
 * `url` — base URL of the instance. Prefer an IP address; a `.local` name may not
   resolve while a VPN is connected.
+* `transport` — `websocket` (default) subscribes to state changes, so values appear the
+  moment they change. `rest` polls every entity at `update_time_s` instead and exists as
+  a fallback. With `websocket`, `update_time_s` no longer paces the display.
 * `token_file` — path to a file holding a long-lived access token, `~` is expanded.
   Create the token in Home Assistant under Profile, Security, Long-lived access tokens.
 * `token` — the token inline, as an alternative to `token_file`. Exactly one of the two.
@@ -218,10 +221,31 @@ your installation without any arithmetic on your part.
 
 == Dropdown
 
-The dropdown lists the configured `menu` items in the system font, followed by the time
-of the last successful refresh and the last error, if any.
-Without that timestamp a stalled poller would be invisible, since the menu bar would keep
-showing its last values.
+The dropdown lists the configured `menu` items in the system font, followed by the time of
+the last update and the last error, if any. Without that timestamp a stalled connection
+would be invisible, since the menu bar would keep showing its last values.
+
+On the websocket transport the timestamp means "last change", not "last poll". A value
+that does not move overnight will show an old time without anything being wrong.
+
+== Connection handling
+
+The subscription reconnects on its own with a growing, jittered wait capped at thirty
+seconds. Values stay on screen across a reconnect, because slightly stale numbers with an
+ageing timestamp beat a display that blanks whenever the wifi hiccups.
+
+Two failure modes get explicit treatment:
+
+* A rejected token stops the retries. Repeating it cannot make it valid, and Home
+  Assistant counts failed attempts towards banning the address.
+* A websocket can stay open after the peer is gone, which is what a Mac waking from sleep
+  produces: no read error ever arrives. A ping every thirty seconds catches it. The ping
+  goes through Home Assistant's own command layer, since a protocol-level pong is answered
+  by the web server and would still succeed while the instance itself is stuck.
+
+Subscribing to an entity that does not exist succeeds silently and the entity is simply
+absent, so solarmac logs the names once per connection. Otherwise a typo would show an
+empty value forever with nothing to explain it.
 
 == Development
 
