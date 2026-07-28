@@ -41,12 +41,25 @@ type Emoji struct {
 	Ramps map[string]display.Ramp
 }
 
+// Transport selects how values are read from Home Assistant.
+type Transport string
+
+// The available transports.
+const (
+	// TransportWebSocket subscribes to state changes and is the default.
+	TransportWebSocket Transport = "websocket"
+	// TransportREST polls each entity. It exists as a fallback should the subscription
+	// misbehave on a given setup.
+	TransportREST Transport = "rest"
+)
+
 // HomeAssistant configures the Home Assistant source.
 type HomeAssistant struct {
-	URL   string // Base URL, for example http://192.168.13.10:8123
-	Token string // Long-lived access token, possibly read from TokenFile
-	Title []Item // Items shown in the menu bar title
-	Menu  []Item // Items shown in the dropdown
+	URL       string    // Base URL, for example http://192.168.13.10:8123
+	Token     string    // Long-lived access token, possibly read from TokenFile
+	Transport Transport // How values are read; defaults to websocket
+	Title     []Item    // Items shown in the menu bar title
+	Menu      []Item    // Items shown in the dropdown
 }
 
 // Scrape configures the HTML scraping source.
@@ -88,6 +101,7 @@ type rawHomeAssistant struct {
 	URL       string `mapstructure:"url"`
 	Token     string `mapstructure:"token"`
 	TokenFile string `mapstructure:"token_file"`
+	Transport string `mapstructure:"transport"`
 	Title     []Item `mapstructure:"title"`
 	Menu      []Item `mapstructure:"menu"`
 }
@@ -296,11 +310,17 @@ func loadHomeAssistant(vp *viper.Viper) (*HomeAssistant, error) {
 		return nil, err
 	}
 
+	transport, err := resolveTransport(raw.Transport)
+	if err != nil {
+		return nil, err
+	}
+
 	return &HomeAssistant{
-		URL:   raw.URL,
-		Token: token,
-		Title: normaliseItems(raw.Title),
-		Menu:  normaliseItems(raw.Menu),
+		URL:       raw.URL,
+		Token:     token,
+		Transport: transport,
+		Title:     normaliseItems(raw.Title),
+		Menu:      normaliseItems(raw.Menu),
 	}, nil
 }
 
@@ -319,6 +339,23 @@ func loadScrape(vp *viper.Viper) (*Scrape, error) {
 	raw.Menu = normaliseItems(raw.Menu)
 
 	return &raw, nil
+}
+
+// resolveTransport validates the transport, defaulting to the subscription. An unknown
+// value is rejected rather than silently falling back, since a typo would otherwise turn
+// into a performance question nobody thinks to ask.
+func resolveTransport(name string) (Transport, error) {
+	switch Transport(strings.ToLower(strings.TrimSpace(name))) {
+	case "":
+		return TransportWebSocket, nil
+	case TransportWebSocket:
+		return TransportWebSocket, nil
+	case TransportREST:
+		return TransportREST, nil
+	default:
+		return "", fmt.Errorf("unknown homeassistant.transport %q, use %q or %q",
+			name, TransportWebSocket, TransportREST)
+	}
 }
 
 // resolveToken returns the access token from either the inline value or the token file.

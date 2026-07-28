@@ -54,6 +54,22 @@ func TestSourceForPicksTheStreamWhenHomeAssistantIsConfigured(t *testing.T) {
 	}
 }
 
+func TestSourceForFallsBackToPollingWhenAsked(t *testing.T) {
+	cfg := &config.Config{
+		UpdateTimeSec: 10,
+		HomeAssistant: &config.HomeAssistant{
+			URL:       "http://ha:8123",
+			Token:     "t",
+			Transport: config.TransportREST,
+			Title:     []config.Item{{Entity: "sensor.pv", Style: display.Style{Format: "%.0f W"}}},
+		},
+	}
+
+	if _, ok := sourceFor(cfg).(pollSource); !ok {
+		t.Errorf("sourceFor returned %T, want pollSource", sourceFor(cfg))
+	}
+}
+
 func TestSourceForUsesPollingForScrape(t *testing.T) {
 	cfg := &config.Config{
 		UpdateTimeSec: 10,

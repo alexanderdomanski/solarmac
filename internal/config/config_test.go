@@ -797,6 +797,65 @@ homeassistant:
 	}
 }
 
+func TestTransportDefaultsToWebSocket(t *testing.T) {
+	cfg := mustLoad(t, `
+homeassistant:
+  url: "http://ha:8123"
+  token: "t"
+  title:
+    - entity: sensor.x
+      format: "%.0f W"
+`)
+
+	if got := cfg.HomeAssistant.Transport; got != TransportWebSocket {
+		t.Errorf("Transport = %q, want %q", got, TransportWebSocket)
+	}
+}
+
+func TestTransportCanBeSet(t *testing.T) {
+	tests := []struct {
+		value string
+		want  Transport
+	}{
+		{"websocket", TransportWebSocket},
+		{"rest", TransportREST},
+		{"REST", TransportREST},
+		{" websocket ", TransportWebSocket},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			cfg := mustLoad(t, `
+homeassistant:
+  url: "http://ha:8123"
+  token: "t"
+  transport: "`+tt.value+`"
+  title:
+    - entity: sensor.x
+      format: "%.0f W"
+`)
+
+			if got := cfg.HomeAssistant.Transport; got != tt.want {
+				t.Errorf("Transport = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestUnknownTransportIsRejected(t *testing.T) {
+	// Falling back silently would turn a typo into a performance question nobody
+	// thinks to ask.
+	wantError(t, `
+homeassistant:
+  url: "http://ha:8123"
+  token: "t"
+  transport: "graphql"
+  title:
+    - entity: sensor.x
+      format: "%.0f W"
+`, "unknown homeassistant.transport")
+}
+
 func TestLoadMissingFile(t *testing.T) {
 	_, err := Load(filepath.Join(t.TempDir(), "absent.yaml"))
 	if err == nil {
