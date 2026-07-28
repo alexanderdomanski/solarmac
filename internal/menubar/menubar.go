@@ -1,5 +1,5 @@
-// Package menubar manages the macOS menu bar: it polls the configured source and shows
-// the values in the title and in the dropdown.
+// Package menubar manages the macOS menu bar: it renders the values a source delivers
+// into the title and the dropdown.
 package menubar
 
 import (
@@ -24,32 +24,90 @@ const appLabel = "Solarmac"
 // interval must not cut off a healthy request.
 const minPollTimeout = 5 * time.Second
 
+// snapshot is one complete render state. A source emits it whenever the values change.
+// Values that could not be read are present but empty, so a single failing entity does
+// not blank the whole menu bar.
+type snapshot struct {
+	Title []value
+	Menu  []value
+	Err   error
+}
+
+// source delivers snapshots until ctx is done. Run blocks.
+//
+// The interface exists because the two sources have opposite shapes: an HTML status page
+// has to be polled, while Home Assistant can push. Everything downstream of emit is
+// identical, so only the delivery differs.
+type source interface {
+	Run(ctx context.Context, emit func(snapshot))
+}
+
 // fetchFunc retrieves the values for the title and the dropdown. It returns whatever it
-// could read even when it also returns an error, so a single failing entity does not
-// blank the whole menu bar.
+// could read even when it also returns an error.
 type fetchFunc func(ctx context.Context) (title, menu []value, err error)
 
-// monitor polls a source and keeps the rendered menu up to date.
-type monitor struct {
+// pollSource asks a fetchFunc for values at a fixed interval.
+type pollSource struct {
 	interval time.Duration
-	renderer display.Renderer
 	fetch    fetchFunc
+}
+
+// Run emits once immediately and then at every tick.
+func (s pollSource) Run(ctx context.Context, emit func(snapshot)) {
+	s.once(ctx, emit)
+
+	ticker := time.NewTicker(s.interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			s.once(ctx, emit)
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// once performs a single fetch under a deadline derived from the interval.
+func (s pollSource) once(parent context.Context, emit func(snapshot)) {
+	ctx, cancel := context.WithTimeout(parent, s.timeout())
+	defer cancel()
+
+	title, menu, err := s.fetch(ctx)
+	emit(snapshot{Title: title, Menu: menu, Err: err})
+}
+
+// timeout bounds a single fetch.
+func (s pollSource) timeout() time.Duration {
+	if s.interval < minPollTimeout {
+		return minPollTimeout
+	}
+
+	return s.interval
+}
+
+// monitor renders the snapshots a source delivers.
+type monitor struct {
+	renderer display.Renderer
+	source   source
 
 	// setTitle applies the rendered title. It is a field so tests can observe the
 	// output without starting AppKit.
 	setTitle func(string)
 
-	// errors is only touched by the polling goroutine.
+	// errors and updated are only touched from the goroutine that calls apply, which
+	// is the source's own goroutine.
 	errors  errorLog
 	updated time.Time
 
-	// mu guards items, which the polling goroutine writes and menuet's dropdown
-	// callback reads on another thread.
+	// mu guards items, which apply writes and menuet's dropdown callback reads on
+	// another thread.
 	mu    sync.RWMutex
 	items []menuet.MenuItem
 }
 
-// MacMenuBar polls the configured source and updates the menu bar until ctx is done.
+// MacMenuBar renders the configured source in the menu bar until ctx is done.
 func MacMenuBar(ctx context.Context, cfg *config.Config) {
 	newMonitor(cfg).run(ctx)
 }
@@ -57,68 +115,41 @@ func MacMenuBar(ctx context.Context, cfg *config.Config) {
 // newMonitor assembles a monitor for the configured source.
 func newMonitor(cfg *config.Config) *monitor {
 	return &monitor{
-		interval: cfg.UpdateTimeSec,
 		renderer: cfg.Renderer(),
-		fetch:    fetcherFor(cfg),
+		source:   sourceFor(cfg),
 		setTitle: setMenuetTitle,
 	}
 }
 
-// fetcherFor selects the source. Home Assistant wins when both are configured, so a
+// sourceFor selects the source. Home Assistant wins when both are configured, so a
 // scrape section can stay in the file as a fallback.
-func fetcherFor(cfg *config.Config) fetchFunc {
+func sourceFor(cfg *config.Config) source {
 	if cfg.UsesHomeAssistant() {
-		return homeAssistantFetcher(cfg)
+		return pollSource{interval: cfg.UpdateTimeSec, fetch: homeAssistantFetcher(cfg)}
 	}
 
-	return scrapeFetcher(cfg)
+	return pollSource{interval: cfg.UpdateTimeSec, fetch: scrapeFetcher(cfg)}
 }
 
-// run performs an initial poll and then repeats at the configured interval.
+// run registers with menuet and hands control to the source.
 func (m *monitor) run(ctx context.Context) {
 	menuet.App().Label = appLabel
 	menuet.App().Children = m.children
 
-	m.poll(ctx)
-
-	ticker := time.NewTicker(m.interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ticker.C:
-			m.poll(ctx)
-		case <-ctx.Done():
-			return
-		}
-	}
+	m.source.Run(ctx, m.apply)
 }
 
-// poll fetches the current values and refreshes title and dropdown.
-func (m *monitor) poll(parent context.Context) {
-	ctx, cancel := context.WithTimeout(parent, m.pollTimeout())
-	defer cancel()
-
-	title, menu, err := m.fetch(ctx)
-
-	if line := m.errors.Report(err); line != "" {
+// apply renders a snapshot into title and dropdown.
+func (m *monitor) apply(s snapshot) {
+	if line := m.errors.Report(s.Err); line != "" {
 		log.Println(line)
 	}
-	if err == nil {
+	if s.Err == nil {
 		m.updated = time.Now()
 	}
 
-	m.setTitle(buildTitle(title, m.renderer))
-	m.setItems(buildMenu(menu, m.renderer, m.updated, m.errors.Last()))
-}
-
-// pollTimeout bounds a single poll.
-func (m *monitor) pollTimeout() time.Duration {
-	if m.interval < minPollTimeout {
-		return minPollTimeout
-	}
-
-	return m.interval
+	m.setTitle(buildTitle(s.Title, m.renderer))
+	m.setItems(buildMenu(s.Menu, m.renderer, m.updated, m.errors.Last()))
 }
 
 // setItems replaces the dropdown snapshot.
@@ -130,7 +161,7 @@ func (m *monitor) setItems(items []menuet.MenuItem) {
 }
 
 // children returns the dropdown snapshot. menuet calls it when the menu is opened,
-// which happens on a different thread than the poller.
+// which happens on a different thread than the source.
 func (m *monitor) children() []menuet.MenuItem {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
