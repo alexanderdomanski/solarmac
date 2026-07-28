@@ -49,11 +49,10 @@ func buildMenu(values []value, renderer display.Renderer, updated time.Time, las
 	items := make([]menuet.MenuItem, 0, len(values)+3)
 
 	for _, v := range values {
-		items = append(items, menuet.Regular{
-			Text: row(v, renderer),
-			// Monospaced digits keep the numbers aligned from row to row.
-			Monospaced: true,
-		})
+		// No Monospaced here on purpose: the labels have different lengths, so the
+		// values would not line up anyway, and a monospaced row looks foreign in a
+		// macOS menu. Real alignment would need padded labels, which is worse.
+		items = append(items, menuet.Regular{Text: row(v, renderer)})
 	}
 
 	items = append(items, menuet.Separator{})

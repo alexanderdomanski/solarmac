@@ -175,8 +175,9 @@ func TestBuildMenuReportsTheLastError(t *testing.T) {
 	}
 }
 
-func TestBuildMenuValuesAreMonospaced(t *testing.T) {
-	// Monospaced digits keep the numbers in the dropdown aligned across rows.
+func TestBuildMenuUsesTheSystemFont(t *testing.T) {
+	// Monospaced rows look foreign in a macOS menu, and since labels differ in length
+	// the values would not line up anyway.
 	items := buildMenu([]value{
 		{Style: display.Style{Label: "Verbrauch", Format: "%.2f kW"}, Raw: "1.23"},
 	}, testRenderer, time.Now(), nil)
@@ -185,8 +186,12 @@ func TestBuildMenuValuesAreMonospaced(t *testing.T) {
 	if !ok {
 		t.Fatalf("items[0] is %T, want menuet.Regular", items[0])
 	}
-	if !regular.Monospaced {
-		t.Error("value rows should be monospaced")
+	if regular.Monospaced {
+		t.Error("value rows should use the system font")
+	}
+	if regular.FontSize != 0 || regular.FontWeight != 0 {
+		t.Errorf("value rows should not override the font: size %d weight %v",
+			regular.FontSize, regular.FontWeight)
 	}
 }
 
