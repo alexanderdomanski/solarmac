@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"go.domanski.cloud/solarmac/internal/config"
 )
 
 // scrapeAnswers scripts a wizard run that needs no network: the scrape source with the
@@ -179,5 +182,52 @@ func TestDispatchSetupFailsOnEmptyInput(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "setup:") {
 		t.Errorf("the failure should be reported:\n%s", stderr.String())
+	}
+}
+
+func TestDescribeSource(t *testing.T) {
+	tests := []struct {
+		name        string
+		cfg         *config.Config
+		want        string
+		wantNoMatch string
+	}{
+		{
+			name: "websocket does not mention an interval",
+			cfg: &config.Config{
+				UpdateTimeSec: 10 * time.Second,
+				HomeAssistant: &config.HomeAssistant{URL: "http://ha:8123", Transport: config.TransportWebSocket},
+			},
+			want:        "live over websocket",
+			wantNoMatch: "10s",
+		},
+		{
+			name: "rest mentions the interval",
+			cfg: &config.Config{
+				UpdateTimeSec: 10 * time.Second,
+				HomeAssistant: &config.HomeAssistant{URL: "http://ha:8123", Transport: config.TransportREST},
+			},
+			want: "polled every 10s",
+		},
+		{
+			name: "scrape mentions the interval",
+			cfg: &config.Config{
+				UpdateTimeSec: 5 * time.Second,
+				Scrape:        &config.Scrape{URL: "http://inverter/status.html"},
+			},
+			want: "polled every 5s",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := describeSource(tt.cfg)
+			if !strings.Contains(got, tt.want) {
+				t.Errorf("describeSource() = %q, want it to contain %q", got, tt.want)
+			}
+			if tt.wantNoMatch != "" && strings.Contains(got, tt.wantNoMatch) {
+				t.Errorf("describeSource() = %q, should not mention %q", got, tt.wantNoMatch)
+			}
+		})
 	}
 }

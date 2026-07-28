@@ -107,6 +107,22 @@ Configuration is read from ./config.yaml, then $XDG_CONFIG_HOME/solarmac/config.
 `)
 }
 
+// describeSource names the active source for the startup log. The refresh interval is
+// only mentioned where it applies: a websocket subscription is not paced by it, and
+// printing it there would suggest a delay that does not exist.
+func describeSource(cfg *config.Config) string {
+	if cfg.UsesHomeAssistant() {
+		ha := cfg.HomeAssistant
+		if ha.Transport == config.TransportREST {
+			return fmt.Sprintf("home assistant at %s, polled every %v", ha.URL, cfg.UpdateTimeSec)
+		}
+
+		return fmt.Sprintf("home assistant at %s, live over websocket", ha.URL)
+	}
+
+	return fmt.Sprintf("status page %s, polled every %v", cfg.Scrape.URL, cfg.UpdateTimeSec)
+}
+
 // startMenuBar loads the configuration and runs the menu bar until the app quits.
 func startMenuBar() {
 	log.Println("Starting solarmac ...")
@@ -123,7 +139,7 @@ func startMenuBar() {
 		}
 	}
 
-	log.Printf("Update interval: %v", cfg.UpdateTimeSec)
+	log.Printf("Source: %s", describeSource(cfg))
 
 	ctx := context.Background()
 	go menubar.MacMenuBar(ctx, cfg)
