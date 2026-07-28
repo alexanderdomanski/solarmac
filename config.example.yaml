@@ -1,4 +1,102 @@
-url: "http://192.168.1.100/status.html"
-username: "admin"
-password: "admin"
-update_time_s: 5
+# solarmac configuration example.
+#
+# Copy this to ~/.solarmac/config.yaml and edit it, or let the wizard write it for you:
+#
+#   solarmac setup
+#
+# Configure exactly one source. If both are present, homeassistant wins and the scrape
+# section stays available as a fallback.
+
+# How often the values are refreshed, in seconds.
+update_time_s: 10
+
+emoji:
+  # Set this to false to hide every emoji without deleting the ramps below.
+  enabled: true
+
+  # Named emoji ramps, referenced by an item's "ramp" field. The highest threshold at
+  # or below the current value wins; a value below every threshold shows no emoji.
+  # Thresholds are expressed in the unit of the sensor they are applied to — watts for
+  # "pv" below, percent for "soc", kilowatts for "netz".
+  ramps:
+    # Derived from a 14 kW installation. For a 600 W balcony plant the same shape would
+    # run 500 / 350 / 150 / 70 / 0. "solarmac setup" computes this from the peak power.
+    pv:
+      - { min: 12000, emoji: "☀️" }
+      - { min: 8000, emoji: "🌤️" }
+      - { min: 4000, emoji: "⛅️" }
+      - { min: 1500, emoji: "🌥️" }
+      - { min: 100, emoji: "☁️" }
+      - { min: 0, emoji: "🌚" }
+
+    soc:
+      - { min: 80, emoji: "🟩" }
+      - { min: 50, emoji: "🟨" }
+      - { min: 20, emoji: "🟧" }
+      - { min: 0, emoji: "🟥" }
+
+    # Negative thresholds are allowed, which is what export needs.
+    netz:
+      - { min: 0.05, emoji: "📥" }
+      - { min: -0.05, emoji: "⚖️" }
+      - { min: -99, emoji: "📤" }
+
+# ---------------------------------------------------------------------------
+# Source 1 — Home Assistant
+# ---------------------------------------------------------------------------
+homeassistant:
+  # Prefer an IP address: a .local name may not resolve while a VPN is connected.
+  url: "http://192.168.13.10:8123"
+
+  # Long-lived access token, kept in its own file so this configuration can be shared.
+  # Create one in Home Assistant under Profile, Security, Long-lived access tokens.
+  # Alternatively set "token:" directly, which puts the credential in this file.
+  token_file: "~/.homeassistant"
+
+  # Shown in the menu bar, joined with " · ". Two or three items fit comfortably.
+  title:
+    - entity: sensor.haustechnik_pv_produktion
+      format: "%.0f W"
+      ramp: pv
+    - entity: sensor.haustechnik_pv_ertrag_heute
+      format: "%.1f kWh"
+
+  # Shown in the dropdown. Without a format the raw state and its unit are shown,
+  # which is what you want for text sensors such as an inverter status.
+  menu:
+    - entity: sensor.haustechnik_sdongle_verbrauchsleistung
+      label: "Verbrauch"
+      format: "%.2f kW"
+    - entity: sensor.haustechnik_sdongle_netzleistung
+      label: "Netz"
+      format: "%.2f kW"
+      ramp: netz
+    - entity: sensor.haustechnik_batterie_ladezustand
+      label: "Batterie"
+      format: "%.0f %%"
+      ramp: soc
+    - entity: sensor.haustechnik_wechselrichter_master_status
+      label: "Status"
+
+# ---------------------------------------------------------------------------
+# Source 2 — HTML status page. The patterns below match the Deye / Solarman
+# WiFi stick; "solarmac setup" offers them as a preset.
+# ---------------------------------------------------------------------------
+# scrape:
+#   url: "http://192.168.1.100/status.html"
+#   username: "admin"
+#   password: "admin"
+#
+#   # Every pattern needs exactly one capture group; the first group is the value.
+#   title:
+#     - pattern: 'var webdata_now_p = "([^"]+)";'
+#       format: "%.0f W"
+#       ramp: pv
+#     - pattern: 'var webdata_today_e = "([^"]+)";'
+#       format: "%.1f kWh"
+#
+#   # A status page carries no names, so a dropdown row needs its own label.
+#   menu:
+#     - label: "Total yield"
+#       pattern: 'var webdata_total_e = "([^"]+)";'
+#       format: "%.1f kWh"

@@ -1,19 +1,24 @@
 = Solarmac
 
-A macOS menu bar application for monitoring solar panel power generation in real-time.
+A macOS menu bar application that shows solar power values, read either from
+Home Assistant or scraped from an inverter's HTML status page.
 
 == Features
 
-* Displays current power output with emoji indicators
-* Shows daily energy production
-* Polls solar inverter at configurable intervals
-* Minimal, unobtrusive menu bar interface
+* Any number of values in the menu bar title and in the dropdown
+* Two sources: the Home Assistant REST API, or an HTML status page read with
+  regular expressions you supply
+* Configurable emoji ramps — thresholds are yours, so a 14 kW rooftop array and a
+  600 W balcony module are both described accurately
+* A setup wizard that finds your Home Assistant entities and writes the configuration
+* A single value that goes missing shows as `—` instead of blanking the whole display
 
 == Requirements
 
 * macOS
-* Go 1.22.0 or later
-* Solar inverter with web status page
+* Go 1.25.0 or later
+* Either a Home Assistant instance with a long-lived access token, or an inverter with
+  a web status page
 
 == Installation
 
@@ -22,52 +27,165 @@ A macOS menu bar application for monitoring solar panel power generation in real
 go build -o solarmac ./cmd/solarmac
 ----
 
-== Configuration
+== Getting started
 
-Create a configuration file at `~/.solarmac/config.yaml`:
+Let the wizard write the configuration:
 
-[source,yaml]
+[source,bash]
 ----
-url: "http://192.168.1.100/status.html"
-username: "admin"
-password: "admin"
-update_time_s: 5
+./solarmac setup
 ----
 
-See `config.example.yaml` for a template.
+It asks for the source, the connection, and which values to show. For Home Assistant it
+searches your entities and proposes a format and an emoji ramp based on each entity's
+unit, so most answers are a single Enter. For a status page it offers the Deye / Solarman
+patterns as a preset.
 
-=== Configuration Options
+[source,bash]
+----
+solarmac setup            # write ~/.solarmac/config.yaml
+solarmac setup -print     # show the configuration without writing it
+solarmac setup -force     # overwrite an existing configuration
+solarmac setup -o PATH    # write somewhere else
+solarmac help             # show all commands
+----
 
-* `url` - URL of your solar inverter's status page
-* `username` - Basic authentication username (default: "admin")
-* `password` - Basic authentication password (default: "admin")
-* `update_time_s` - Polling interval in seconds (default: 5)
-
-== Usage
+Then start the application:
 
 [source,bash]
 ----
 ./solarmac
 ----
 
-The application will start and display solar power data in your menu bar.
+== Configuration
 
-== Power Indicators
+Read from `~/.solarmac/config.yaml` or `./config.yaml`. See `config.example.yaml` for a
+fully commented template.
 
-The emoji indicates current power output:
+Configure exactly one source. If both sections are present, `homeassistant` wins and the
+`scrape` section stays in the file as a fallback.
 
-* ☀️ - High power (≥600W)
-* 🌤️ - Good power (≥400W)
-* ⛅️ - Moderate power (≥200W)
-* 🌥️ - Low power (≥100W)
-* ☁️ - Minimal power (≥10W)
-* 🌚 - No power (<10W)
+=== Home Assistant
+
+[source,yaml]
+----
+update_time_s: 10
+
+homeassistant:
+  url: "http://192.168.13.10:8123"
+  token_file: "~/.homeassistant"
+
+  title:
+    - entity: sensor.haustechnik_pv_produktion
+      format: "%.0f W"
+      ramp: pv
+    - entity: sensor.haustechnik_pv_ertrag_heute
+      format: "%.1f kWh"
+
+  menu:
+    - entity: sensor.haustechnik_batterie_ladezustand
+      label: "Batterie"
+      format: "%.0f %%"
+      ramp: soc
+----
+
+* `url` — base URL of the instance. Prefer an IP address; a `.local` name may not
+  resolve while a VPN is connected.
+* `token_file` — path to a file holding a long-lived access token, `~` is expanded.
+  Create the token in Home Assistant under Profile, Security, Long-lived access tokens.
+* `token` — the token inline, as an alternative to `token_file`. Exactly one of the two.
+  A separate file keeps the credential out of a configuration you might share or copy.
+* `title` — values shown in the menu bar, joined with `·`. At least one is required.
+* `menu` — values shown in the dropdown.
+
+=== HTML status page
+
+[source,yaml]
+----
+scrape:
+  url: "http://192.168.1.100/status.html"
+  username: "admin"
+  password: "admin"
+
+  title:
+    - pattern: 'var webdata_now_p = "([^"]+)";'
+      format: "%.0f W"
+      ramp: pv
+
+  menu:
+    - label: "Total yield"
+      pattern: 'var webdata_total_e = "([^"]+)";'
+      format: "%.1f kWh"
+----
+
+* `url`, `username`, `password` — the status page and its basic authentication.
+* `pattern` — a regular expression with exactly one capture group; the first group is
+  the value. Patterns are compiled when the configuration loads, so a mistake surfaces
+  at startup rather than at the next poll.
+* The page is fetched once per poll, no matter how many patterns are configured.
+* A status page carries no names, so every dropdown item needs its own `label`.
+
+The patterns above match the Deye / Solarman WiFi stick. The same firmware ships under
+several brands, so a rebranded stick will usually work with them too.
+
+=== Item fields
+
+Both sources share the same presentation fields:
+
+* `format` — a printf format with exactly one verb, for example `%.0f W` or `%.2f kW`.
+  Use `%%` for a literal percent sign. Omit it to show the raw value followed by its
+  unit, which is what text values such as an inverter status need. A numeric format on
+  a text value shows `—` rather than printf error output.
+* `label` — the name shown in the dropdown. For Home Assistant it defaults to the
+  entity's friendly name, then to its entity ID.
+* `ramp` — the name of an emoji ramp, or omitted for no emoji.
+
+== Emoji ramps
+
+Thresholds are not built in, because what counts as "a lot of sun" depends entirely on
+the size of the installation.
+
+[source,yaml]
+----
+emoji:
+  enabled: true
+  ramps:
+    pv:
+      - { min: 12000, emoji: "☀️" }
+      - { min: 8000, emoji: "🌤️" }
+      - { min: 4000, emoji: "⛅️" }
+      - { min: 1500, emoji: "🌥️" }
+      - { min: 100, emoji: "☁️" }
+      - { min: 0, emoji: "🌚" }
+----
+
+* The highest threshold at or below the current value wins.
+* Order inside a ramp does not matter.
+* A value below every threshold shows no emoji, rather than a wrong one.
+* Thresholds use the unit of the sensor the ramp is applied to. A ramp for a kilowatt
+  sensor is written in kilowatts.
+* Negative thresholds are allowed, which is how grid export gets its own emoji.
+* Duplicate thresholds within one ramp are rejected: the winner would otherwise depend
+  on iteration order.
+
+Emoji can be switched off at three levels: `emoji.enabled: false` for all of them,
+omitting `ramp` on a single item, or setting `ramp: ""` to record the intent explicitly.
+
+`solarmac setup` derives a ramp from the peak power you enter, so the thresholds match
+your installation without any arithmetic on your part.
+
+== Dropdown
+
+The dropdown lists the configured `menu` items with monospaced digits so the numbers line
+up, followed by the time of the last successful refresh and the last error, if any.
+Without that timestamp a stalled poller would be invisible, since the menu bar would keep
+showing its last values.
 
 == Development
 
 === Prerequisites
 
-* Go 1.22.0 or later
+* Go 1.25.0 or later
 * https://taskfile.dev[Task] (optional, for task automation)
 
 === Building from Source
@@ -75,12 +193,7 @@ The emoji indicates current power output:
 [source,bash]
 ----
 go build -o solarmac ./cmd/solarmac
-----
-
-Or using Task:
-
-[source,bash]
-----
+# or
 task build
 ----
 
@@ -103,8 +216,19 @@ Run `task` or `task --list` to see all available tasks:
 [source,bash]
 ----
 go test ./...
+go test -race ./...
 # or
 task test
+----
+
+=== Inspecting the menu without a GUI
+
+menuet can dump the resolved menu as JSON, which makes the rendered output verifiable
+from a terminal:
+
+[source,bash]
+----
+MENUET_SNAPSHOT_PATH=/tmp/menu.json MENUET_SNAPSHOT_DELAY=6s ./solarmac
 ----
 
 === Project Structure
@@ -112,14 +236,17 @@ task test
 [source]
 ----
 .
-├── cmd/solarmac/          # Application entry point
+├── cmd/solarmac/          # Entry point and command line
 ├── internal/
-│   ├── config/            # Configuration loading
-│   ├── measurement/       # Solar metrics extraction
-│   └── menubar/           # macOS menu bar integration
-├── config.example.yaml    # Example configuration
-├── Taskfile.yml          # Task automation
-└── README.adoc           # This file
+│   ├── config/            # Configuration loading and validation
+│   ├── display/           # Value rendering and emoji ramps
+│   ├── hass/              # Home Assistant REST client
+│   ├── menubar/           # Polling and menu bar rendering
+│   ├── scrape/            # HTML status page reading
+│   └── setup/             # Interactive setup wizard
+├── config.example.yaml    # Commented configuration template
+├── Taskfile.yml           # Task automation
+└── README.adoc            # This file
 ----
 
 == License
