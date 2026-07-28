@@ -122,10 +122,11 @@ func newMonitor(cfg *config.Config) *monitor {
 }
 
 // sourceFor selects the source. Home Assistant wins when both are configured, so a
-// scrape section can stay in the file as a fallback.
+// scrape section can stay in the file as a fallback. Home Assistant streams; a status
+// page has to be polled because it cannot push.
 func sourceFor(cfg *config.Config) source {
 	if cfg.UsesHomeAssistant() {
-		return pollSource{interval: cfg.UpdateTimeSec, fetch: homeAssistantFetcher(cfg)}
+		return newStreamSource(cfg)
 	}
 
 	return pollSource{interval: cfg.UpdateTimeSec, fetch: scrapeFetcher(cfg)}
