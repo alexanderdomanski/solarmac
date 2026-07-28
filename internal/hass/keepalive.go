@@ -10,10 +10,13 @@ import (
 	"github.com/coder/websocket"
 )
 
-// Defaults for the keepalive behaviour.
+// Defaults for the keepalive behaviour. The pong timeout is deliberately generous: a
+// premature verdict tears down a healthy connection, and the cost of waiting is only a
+// slightly later reconnect. With these values a dead connection is noticed after at most
+// ninety seconds.
 const (
 	defaultPingInterval = 30 * time.Second
-	defaultPingTimeout  = 10 * time.Second
+	defaultPingTimeout  = 60 * time.Second
 	defaultBackoffMin   = time.Second
 	defaultBackoffMax   = 30 * time.Second
 )

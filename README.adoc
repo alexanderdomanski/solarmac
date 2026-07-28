@@ -239,9 +239,12 @@ Two failure modes get explicit treatment:
 * A rejected token stops the retries. Repeating it cannot make it valid, and Home
   Assistant counts failed attempts towards banning the address.
 * A websocket can stay open after the peer is gone, which is what a Mac waking from sleep
-  produces: no read error ever arrives. A ping every thirty seconds catches it. The ping
-  goes through Home Assistant's own command layer, since a protocol-level pong is answered
-  by the web server and would still succeed while the instance itself is stuck.
+  produces: no read error ever arrives. A ping every thirty seconds catches it, with a
+  generous sixty seconds allowed for the answer — a premature verdict would tear down a
+  healthy connection, while waiting only costs a slightly later reconnect. A dead
+  connection is therefore noticed within ninety seconds. The ping goes through Home
+  Assistant's own command layer, since a protocol-level pong is answered by the web server
+  and would still succeed while the instance itself is stuck.
 
 Subscribing to an entity that does not exist succeeds silently and the entity is simply
 absent, so solarmac logs the names once per connection. Otherwise a typo would show an

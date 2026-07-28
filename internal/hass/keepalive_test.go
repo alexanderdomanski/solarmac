@@ -7,6 +7,20 @@ import (
 	"time"
 )
 
+func TestKeepaliveDefaults(t *testing.T) {
+	// A premature verdict tears down a healthy connection, so the pong timeout is
+	// generous: at most ninety seconds pass before a dead connection is noticed.
+	if defaultPingInterval != 30*time.Second {
+		t.Errorf("defaultPingInterval = %v, want 30s", defaultPingInterval)
+	}
+	if defaultPingTimeout != 60*time.Second {
+		t.Errorf("defaultPingTimeout = %v, want 60s", defaultPingTimeout)
+	}
+	if worst := defaultPingInterval + defaultPingTimeout; worst > 90*time.Second {
+		t.Errorf("worst case detection takes %v, want at most 90s", worst)
+	}
+}
+
 func TestBackoffGrowsAndIsCapped(t *testing.T) {
 	b := backoff{min: 100 * time.Millisecond, max: time.Second}
 
