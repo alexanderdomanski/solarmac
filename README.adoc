@@ -67,7 +67,7 @@ patterns as a preset.
 
 [source,bash]
 ----
-solarmac setup            # write ~/.solarmac/config.yaml
+solarmac setup            # write ~/.config/solarmac/config.yaml
 solarmac setup -print     # show the configuration without writing it
 solarmac setup -force     # overwrite an existing configuration
 solarmac setup -o PATH    # write somewhere else
@@ -83,8 +83,21 @@ task run
 
 == Configuration
 
-Read from `~/.solarmac/config.yaml` or `./config.yaml`. See `config.example.yaml` for a
-fully commented template.
+Searched in this order, first match wins:
+
+[cols="1,3"]
+|===
+| `./config.yaml` | the working directory, handy during development
+| `$XDG_CONFIG_HOME/solarmac/config.yaml` | usually `~/.config/solarmac/config.yaml`
+| `~/.solarmac/config.yaml` | deprecated, still read; a note is logged at startup
+|===
+
+`solarmac setup` writes to the second location. An interactively entered token goes to
+`token` in the same directory. `~/Library/Application Support` is deliberately not used,
+even though it is Apple's convention for application data: this file is meant to be
+edited by hand, and nobody browses that directory.
+
+See `config.example.yaml` for a fully commented template.
 
 Configure exactly one source. If both sections are present, `homeassistant` wins and the
 `scrape` section stays in the file as a fallback.
@@ -200,8 +213,8 @@ your installation without any arithmetic on your part.
 
 == Dropdown
 
-The dropdown lists the configured `menu` items with monospaced digits so the numbers line
-up, followed by the time of the last successful refresh and the last error, if any.
+The dropdown lists the configured `menu` items in the system font, followed by the time
+of the last successful refresh and the last error, if any.
 Without that timestamp a stalled poller would be invisible, since the menu bar would keep
 showing its last values.
 

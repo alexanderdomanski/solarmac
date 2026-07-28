@@ -1,5 +1,6 @@
 // Package config handles loading and parsing application configuration from YAML files.
-// Configuration is read from ~/.solarmac/config.yaml or ./config.yaml.
+// Configuration is read from ./config.yaml, $XDG_CONFIG_HOME/solarmac/config.yaml or the
+// deprecated ~/.solarmac/config.yaml, in that order.
 package config
 
 import (
@@ -24,6 +25,7 @@ const setupHint = `run "solarmac setup" to generate one`
 
 // Config holds the application configuration.
 type Config struct {
+	Path          string         // File the configuration was read from
 	UpdateTimeSec time.Duration  // Polling interval
 	Emoji         Emoji          // Emoji output settings and named ramps
 	HomeAssistant *HomeAssistant // Home Assistant source, nil when not configured
@@ -109,9 +111,76 @@ func (c *Config) UsesScrape() bool {
 	return c.HomeAssistant == nil && c.Scrape != nil
 }
 
-// Load reads configuration from ~/.solarmac/config.yaml or ./config.yaml.
-// If configPath is provided, it reads from that location instead.
-// Returns an error if the config file cannot be read, parsed or validated.
+// appDir is the per-application directory name used below the configuration base.
+const appDir = "solarmac"
+
+// ConfigDir returns the directory the configuration is expected in:
+// $XDG_CONFIG_HOME/solarmac, or ~/.config/solarmac when that variable is unset, which
+// it usually is on macOS. os.UserConfigDir is deliberately not used: on macOS it points
+// at ~/Library/Application Support, and this configuration is meant to be edited by hand.
+func ConfigDir() (string, error) {
+	if base := os.Getenv("XDG_CONFIG_HOME"); base != "" {
+		return filepath.Join(base, appDir), nil
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("locate home directory: %w", err)
+	}
+
+	return filepath.Join(home, ".config", appDir), nil
+}
+
+// LegacyConfigDir returns ~/.solarmac, where earlier versions kept the configuration.
+// It is still searched so an existing installation keeps working.
+func LegacyConfigDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("locate home directory: %w", err)
+	}
+
+	return filepath.Join(home, "."+appDir), nil
+}
+
+// searchDirs returns the directories searched for a configuration, in order of priority.
+// The working directory comes first so a local file can override the installed one during
+// development, which is otherwise a confusing thing to debug.
+func searchDirs() []string {
+	dirs := []string{"."}
+
+	if dir, err := ConfigDir(); err == nil {
+		dirs = append(dirs, dir)
+	}
+	if dir, err := LegacyConfigDir(); err == nil {
+		dirs = append(dirs, dir)
+	}
+
+	return dirs
+}
+
+// FromLegacyPath reports whether the configuration was read from the deprecated
+// ~/.solarmac. Callers use it to point the user at the current location.
+func (c *Config) FromLegacyPath() bool {
+	if c.Path == "" {
+		return false
+	}
+
+	legacy, err := LegacyConfigDir()
+	if err != nil {
+		return false
+	}
+
+	abs, err := filepath.Abs(c.Path)
+	if err != nil {
+		return false
+	}
+
+	return filepath.Dir(abs) == legacy
+}
+
+// Load reads configuration from the working directory, $XDG_CONFIG_HOME/solarmac or
+// ~/.solarmac, in that order. If configPath is provided, it reads from that location
+// instead. Returns an error if the config file cannot be read, parsed or validated.
 func Load(configPath ...string) (*Config, error) {
 	vp := viper.New()
 
@@ -121,8 +190,9 @@ func Load(configPath ...string) (*Config, error) {
 	if len(configPath) > 0 && configPath[0] != "" {
 		vp.SetConfigFile(configPath[0])
 	} else {
-		vp.AddConfigPath("$HOME/.solarmac")
-		vp.AddConfigPath(".")
+		for _, dir := range searchDirs() {
+			vp.AddConfigPath(dir)
+		}
 	}
 
 	vp.SetDefault("update_time_s", defaultUpdateTimeSec)
@@ -132,6 +202,7 @@ func Load(configPath ...string) (*Config, error) {
 	}
 
 	cfg := &Config{
+		Path:          vp.ConfigFileUsed(),
 		UpdateTimeSec: time.Duration(vp.GetInt("update_time_s")) * time.Second,
 	}
 

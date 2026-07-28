@@ -130,15 +130,15 @@ func TestWriteTokenRejectsEmptyToken(t *testing.T) {
 	}
 }
 
-func TestDefaultPaths(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+func TestDefaultPathsFollowXDG(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", base)
 
 	configPath, err := DefaultConfigPath()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if want := filepath.Join(home, ".solarmac", "config.yaml"); configPath != want {
+	if want := filepath.Join(base, "solarmac", "config.yaml"); configPath != want {
 		t.Errorf("DefaultConfigPath() = %q, want %q", configPath, want)
 	}
 
@@ -146,8 +146,22 @@ func TestDefaultPaths(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if want := filepath.Join(home, ".solarmac", "token"); tokenPath != want {
+	if want := filepath.Join(base, "solarmac", "token"); tokenPath != want {
 		t.Errorf("DefaultTokenPath() = %q, want %q", tokenPath, want)
+	}
+}
+
+func TestDefaultPathsFallBackToDotConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	configPath, err := DefaultConfigPath()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := filepath.Join(home, ".config", "solarmac", "config.yaml"); configPath != want {
+		t.Errorf("DefaultConfigPath() = %q, want %q", configPath, want)
 	}
 }
 

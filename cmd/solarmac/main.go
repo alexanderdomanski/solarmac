@@ -102,7 +102,8 @@ Setup flags:
   -force      overwrite an existing configuration
   -print      print the configuration instead of writing it
 
-Configuration is read from ~/.solarmac/config.yaml or ./config.yaml.
+Configuration is read from ./config.yaml, then $XDG_CONFIG_HOME/solarmac/config.yaml
+(usually ~/.config/solarmac/config.yaml), then the deprecated ~/.solarmac/config.yaml.
 `)
 }
 
@@ -113,6 +114,13 @@ func startMenuBar() {
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalln(err)
+	}
+
+	log.Printf("Configuration: %s", cfg.Path)
+	if cfg.FromLegacyPath() {
+		if current, err := config.ConfigDir(); err == nil {
+			log.Printf("Note: ~/.solarmac is deprecated, move the configuration to %s", current)
+		}
 	}
 
 	log.Printf("Update interval: %v", cfg.UpdateTimeSec)

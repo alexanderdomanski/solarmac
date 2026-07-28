@@ -615,6 +615,144 @@ homeassistant:
 `, "pattern does not apply")
 }
 
+func TestConfigDirFollowsXDG(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "/tmp/xdg")
+
+	dir, err := ConfigDir()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := filepath.Join("/tmp/xdg", "solarmac"); dir != want {
+		t.Errorf("ConfigDir() = %q, want %q", dir, want)
+	}
+}
+
+func TestConfigDirFallsBackToDotConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	dir, err := ConfigDir()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// os.UserConfigDir would return ~/Library/Application Support on macOS, which is
+	// not a place anyone edits a YAML file by hand.
+	if want := filepath.Join(home, ".config", "solarmac"); dir != want {
+		t.Errorf("ConfigDir() = %q, want %q", dir, want)
+	}
+}
+
+func TestLegacyConfigDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	dir, err := LegacyConfigDir()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if want := filepath.Join(home, ".solarmac"); dir != want {
+		t.Errorf("LegacyConfigDir() = %q, want %q", dir, want)
+	}
+}
+
+func TestLoadPrefersXDGOverLegacy(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Chdir(t.TempDir())
+
+	writeInto(t, filepath.Join(home, ".config", "solarmac"), "http://xdg:8123")
+	writeInto(t, filepath.Join(home, ".solarmac"), "http://legacy:8123")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.HomeAssistant.URL != "http://xdg:8123" {
+		t.Errorf("URL = %q, want the XDG location to win", cfg.HomeAssistant.URL)
+	}
+	if cfg.FromLegacyPath() {
+		t.Error("FromLegacyPath() = true, want false for the XDG location")
+	}
+}
+
+func TestLoadStillReadsLegacyLocation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Chdir(t.TempDir())
+
+	writeInto(t, filepath.Join(home, ".solarmac"), "http://legacy:8123")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.HomeAssistant.URL != "http://legacy:8123" {
+		t.Errorf("URL = %q, want the legacy location to still be read", cfg.HomeAssistant.URL)
+	}
+	if !cfg.FromLegacyPath() {
+		t.Error("FromLegacyPath() = false, want true so the caller can nudge the user")
+	}
+}
+
+func TestLoadPrefersWorkingDirectory(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+
+	work := t.TempDir()
+	t.Chdir(work)
+
+	writeInto(t, work, "http://local:8123")
+	writeInto(t, filepath.Join(home, ".config", "solarmac"), "http://xdg:8123")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.HomeAssistant.URL != "http://local:8123" {
+		t.Errorf("URL = %q, want the working directory to win for development", cfg.HomeAssistant.URL)
+	}
+}
+
+func TestLoadRecordsThePathItUsed(t *testing.T) {
+	path := writeConfig(t, minimalScrape)
+
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.Path != path {
+		t.Errorf("Path = %q, want %q", cfg.Path, path)
+	}
+	if cfg.FromLegacyPath() {
+		t.Error("an explicit path is not the legacy location")
+	}
+}
+
+// writeInto writes a minimal Home Assistant configuration into dir.
+func writeInto(t *testing.T, dir, url string) {
+	t.Helper()
+
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	content := `
+homeassistant:
+  url: "` + url + `"
+  token: "t"
+  title:
+    - entity: sensor.x
+      format: "%.0f W"
+`
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLoadMissingFile(t *testing.T) {
 	_, err := Load(filepath.Join(t.TempDir(), "absent.yaml"))
 	if err == nil {

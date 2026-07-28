@@ -1,6 +1,6 @@
 # solarmac configuration example.
 #
-# Copy this to ~/.solarmac/config.yaml and edit it, or let the wizard write it for you:
+# Copy this to ~/.config/solarmac/config.yaml and edit it, or let the wizard write it:
 #
 #   solarmac setup
 #

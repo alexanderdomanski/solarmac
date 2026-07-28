@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"go.domanski.cloud/solarmac/internal/config"
 )
 
 // File modes used by the wizard. The directory stays owner-only because it may hold a
@@ -15,9 +17,9 @@ const (
 	tokenPerm  = 0o600
 )
 
-// DefaultConfigPath returns ~/.solarmac/config.yaml.
+// DefaultConfigPath returns the configuration path the wizard writes to.
 func DefaultConfigPath() (string, error) {
-	dir, err := defaultDir()
+	dir, err := config.ConfigDir()
 	if err != nil {
 		return "", err
 	}
@@ -25,24 +27,15 @@ func DefaultConfigPath() (string, error) {
 	return filepath.Join(dir, "config.yaml"), nil
 }
 
-// DefaultTokenPath returns ~/.solarmac/token, the place an entered token is stored.
+// DefaultTokenPath returns the place an entered token is stored, next to the
+// configuration so both live under the same directory.
 func DefaultTokenPath() (string, error) {
-	dir, err := defaultDir()
+	dir, err := config.ConfigDir()
 	if err != nil {
 		return "", err
 	}
 
 	return filepath.Join(dir, "token"), nil
-}
-
-// defaultDir returns ~/.solarmac.
-func defaultDir() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", fmt.Errorf("locate home directory: %w", err)
-	}
-
-	return filepath.Join(home, ".solarmac"), nil
 }
 
 // WriteConfig writes the rendered configuration, creating parent directories as needed.
