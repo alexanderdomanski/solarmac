@@ -22,7 +22,6 @@ func main() {
 		log.Fatalln(err)
 	}
 
-	log.Printf("Monitoring solar inverter at: %s", cfg.URL)
 	log.Printf("Update interval: %v", cfg.UpdateTimeSec)
 
 	ctx := context.Background()
