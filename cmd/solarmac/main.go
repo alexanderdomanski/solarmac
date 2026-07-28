@@ -9,7 +9,7 @@ import (
 	"go.domanski.cloud/solarmac/internal/config"
 	"go.domanski.cloud/solarmac/internal/menubar"
 
-	"github.com/caseymrm/menuet"
+	"github.com/caseymrm/menuet/v2"
 )
 
 // main initializes the application, loads configuration, and starts the menu bar monitor.

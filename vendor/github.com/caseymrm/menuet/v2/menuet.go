@@ -1,0 +1,338 @@
+package menuet
+
+/*
+#cgo CFLAGS: -x objective-c
+#cgo LDFLAGS: -framework Cocoa -framework Carbon -framework ServiceManagement
+
+#import <Cocoa/Cocoa.h>
+
+#ifndef __MENUET_H_H__
+#import "menuet.h"
+#endif
+
+*/
+import "C"
+import (
+	"context"
+	"encoding/json"
+	"log"
+	"reflect"
+	"sync"
+	"time"
+	"unsafe"
+)
+
+// Application represents the OSX application
+type Application struct {
+	Name  string
+	Label string
+
+	// Children returns the top level children
+	Children func() []MenuItem
+
+	// AutoUpdate configures the daily self-updater. It updates from one of two
+	// sources: GitHub Releases (set Repo) or a custom JSON appcast (set
+	// FeedURL). Either way Version must be set — it identifies what's running
+	// and gates the "is there something newer?" check. A dev build with an
+	// empty Version never updates.
+	AutoUpdate struct {
+		Version string
+		Repo    string // GitHub "owner/name", e.g. "caseymrm/menuet"
+		// AllowPrerelease opts in to GitHub releases marked as prereleases.
+		// When false (the default), prereleases are filtered out before
+		// choosing what to update to. Apps on a prerelease are not
+		// downgraded to the latest stable — switch channels manually.
+		// (GitHub path only.)
+		AllowPrerelease bool
+
+		// FeedURL, when set, updates from a custom JSON appcast at this URL
+		// INSTEAD of GitHub. Required for a private repo, whose releases the
+		// unauthenticated GitHub API can't see. The appcast is:
+		//
+		//	{"version":"1.2.3",
+		//	 "url":"https://example.com/MyApp-1.2.3.zip",
+		//	 "sha256":"<hex of the zip>"}
+		//
+		// The updater downloads url, checks the zip's SHA-256 against sha256
+		// (fail closed), unzips it, confirms the bundle's own version is newer
+		// than what's running (so a manifest can't point a high version number
+		// at an old, still-signed build), and — because a self-hosted feed has
+		// none of GitHub's account-level trust — REQUIRES VerifyTeamID. When
+		// FeedURL is set without VerifyTeamID, RunApplication refuses to start
+		// the updater rather than run an unauthenticated one.
+		FeedURL string
+
+		// VerifyTeamID, when set, requires the downloaded .app to be validly
+		// codesigned by this Apple Developer Team (the OU of the Developer ID
+		// Application leaf) before it replaces the running app; a mismatch or
+		// an invalid signature aborts the update with no swap. This is the real
+		// authenticity gate — the auto-update path bypasses Gatekeeper, so the
+		// notarization ticket is never re-checked, and this pin takes its
+		// place. Applies to both the GitHub and FeedURL paths; required for
+		// FeedURL. Find your team ID at developer.apple.com → Membership.
+		VerifyTeamID string
+	}
+
+	// NotificationResponder is a handler called when notification respond
+	NotificationResponder func(id, response string)
+
+	// Clicked, if set, is called when the user left-clicks the menubar
+	// icon. The menu does not auto-open on left click in this case —
+	// right click (or Ctrl-left-click) opens it instead. Useful for
+	// toggle-style apps (mute, pause, etc.) where the menu is the
+	// secondary UI. Safe to set or clear at runtime.
+	Clicked func()
+
+	// StartAtLoginLabel overrides the default "Start at Login" menu item text
+	StartAtLoginLabel string
+	// QuitLabel overrides the default "Quit" menu item text
+	QuitLabel string
+
+	alertChannel          chan AlertClicked
+	currentState          *MenuState
+	nextState             *MenuState
+	hideStartupItem       bool
+	pendingStateChange    bool
+	debounceMutex         sync.Mutex
+	visibleMenuItemsMutex sync.RWMutex
+	visibleMenuItems      map[string]internalItem
+
+	// Used to coordinate graceful shutdown
+	wg     sync.WaitGroup
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+var appInstance *Application
+var appOnce sync.Once
+var shutdownOnce sync.Once
+
+// App returns the application singleton
+func App() *Application {
+	appOnce.Do(func() {
+		appInstance = &Application{
+			visibleMenuItems: make(map[string]internalItem),
+		}
+	})
+	return appInstance
+}
+
+// RunApplication does not return, unless MENUET_SNAPSHOT_PATH is set —
+// in which case it writes a JSON snapshot of the current MenuState and
+// resolved top-level Children (with submenus recursively expanded) and
+// returns without entering the AppKit run loop. See snapshot.go for the
+// snapshot format; the `web-preview` Makefile target is the intended
+// driver. Also honors MENUET_SNAPSHOT_DELAY (default 2s) to give startup
+// goroutines time to populate state.
+func (a *Application) RunApplication() {
+	if a.maybeWriteSnapshot() {
+		return
+	}
+	if a.AutoUpdate.Version != "" && (a.AutoUpdate.Repo != "" || a.AutoUpdate.FeedURL != "") {
+		// A custom feed carries none of GitHub's account-level trust, so
+		// running it without an authenticity gate would be strictly worse than
+		// the GitHub path. Fail fast on the misconfiguration — a programmer
+		// error that must be caught before shipping, not silently degraded to
+		// an unverified updater.
+		if a.AutoUpdate.FeedURL != "" && a.AutoUpdate.VerifyTeamID == "" {
+			log.Fatalf("menuet: AutoUpdate.FeedURL requires AutoUpdate.VerifyTeamID")
+		}
+		go a.checkForUpdates()
+	}
+	C.createAndRunApplication()
+}
+
+// SetMenuState changes what is shown in the dropdown
+func (a *Application) SetMenuState(state *MenuState) {
+	if reflect.DeepEqual(a.currentState, state) {
+		return
+	}
+	go a.sendState(state)
+}
+
+// MenuChanged refreshes any open menus
+func (a *Application) MenuChanged() {
+	C.menuChanged()
+}
+
+// GracefulShutdownHandles returns a WaitGroup and Context that can
+// be used to manage graceful shutdown of go resources when the
+// menuabar app is terminated.
+// Use the WaitGroup to track your running goroutines, then shut them
+// down when the context is Done.
+func (a *Application) GracefulShutdownHandles() (*sync.WaitGroup, context.Context) {
+	shutdownOnce.Do(func() {
+		a.ctx, a.cancel = context.WithCancel(context.Background())
+	})
+	return &a.wg, a.ctx
+}
+
+// HideStartup prevents the Start at Login menu item from being displayed
+func (a *Application) HideStartup() {
+	a.hideStartupItem = true
+}
+
+// MenuState represents the title and drop down,
+type MenuState struct {
+	Title string
+	// Runs, when non-empty, overrides Title with per-segment styled text
+	// — the same TextRun shape used by Regular.Runs. Useful for a status-
+	// item title that mixes weights, sizes, colors, or monospaced digits.
+	Runs  []TextRun
+	Image string // In Resources dir or URL, should have height 22
+}
+
+func (a *Application) sendState(state *MenuState) {
+	a.debounceMutex.Lock()
+	a.nextState = state
+	if a.pendingStateChange {
+		a.debounceMutex.Unlock()
+		return
+	}
+	a.pendingStateChange = true
+	a.debounceMutex.Unlock()
+	time.Sleep(100 * time.Millisecond)
+	a.debounceMutex.Lock()
+	a.pendingStateChange = false
+	if reflect.DeepEqual(a.currentState, a.nextState) {
+		a.debounceMutex.Unlock()
+		return
+	}
+	a.currentState = a.nextState
+	a.debounceMutex.Unlock()
+	b, err := json.Marshal(a.currentState)
+	if err != nil {
+		log.Printf("Marshal: %v (%+v)", err, a.currentState)
+		return
+	}
+	cstr := C.CString(string(b))
+	C.setState(cstr)
+	C.free(unsafe.Pointer(cstr))
+}
+
+func (a *Application) clicked(unique string) {
+	a.visibleMenuItemsMutex.RLock()
+	item, ok := a.visibleMenuItems[unique]
+	a.visibleMenuItemsMutex.RUnlock()
+	if !ok {
+		log.Printf("Item not found for click: %s", unique)
+		return
+	}
+	switch v := item.item.(type) {
+	case Regular:
+		if v.Clicked != nil {
+			go v.Clicked()
+		}
+	case Image:
+		if v.Clicked != nil {
+			go v.Clicked()
+		}
+	}
+}
+
+//export itemClicked
+func itemClicked(uniqueCString *C.char) {
+	unique := C.GoString(uniqueCString)
+	App().clicked(unique)
+}
+
+//export children
+func children(uniqueCString *C.char) *C.char {
+	unique := C.GoString(uniqueCString)
+	items := App().children(unique)
+	if items == nil {
+		return nil
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		log.Printf("Marshal: %v", err)
+		return nil
+	}
+	return C.CString(string(b))
+}
+
+//export searchResults
+func searchResults(searchUniqueCString *C.char, queryCString *C.char) *C.char {
+	unique := C.GoString(searchUniqueCString)
+	query := C.GoString(queryCString)
+	items := App().searchResults(unique, query)
+	if items == nil {
+		return nil
+	}
+	b, err := json.Marshal(items)
+	if err != nil {
+		log.Printf("Marshal: %v", err)
+		return nil
+	}
+	return C.CString(string(b))
+}
+
+//export menuClosed
+func menuClosed(uniqueCString *C.char) {
+	unique := C.GoString(uniqueCString)
+	App().menuClosed(unique)
+}
+
+//export notificationRespond
+func notificationRespond(id *C.char, response *C.char) {
+	App().NotificationResponder(C.GoString(id), C.GoString(response))
+}
+
+//export hideStartup
+func hideStartup() bool {
+	return App().hideStartupItem
+}
+
+//export hasTopLevelClicked
+func hasTopLevelClicked() bool {
+	return App().Clicked != nil
+}
+
+//export topLevelClicked
+func topLevelClicked() {
+	if f := App().Clicked; f != nil {
+		go f()
+	}
+}
+
+//export startAtLoginLabel
+func startAtLoginLabel() *C.char {
+	label := App().StartAtLoginLabel
+	if label == "" {
+		label = "Start at Login"
+	}
+	return C.CString(label)
+}
+
+//export quitLabel
+func quitLabel() *C.char {
+	label := App().QuitLabel
+	if label == "" {
+		label = "Quit"
+	}
+	return C.CString(label)
+}
+
+//export runningAtStartup
+func runningAtStartup() bool {
+	return App().runningAtStartup()
+}
+
+//export toggleStartup
+func toggleStartup() {
+	a := App()
+	if a.runningAtStartup() {
+		a.removeStartupItem()
+	} else {
+		a.addStartupItem()
+	}
+	go a.sendState(a.currentState)
+}
+
+//export shutdownWait
+func shutdownWait() {
+	if App().cancel != nil {
+		App().cancel()
+	}
+	App().wg.Wait()
+}

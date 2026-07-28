@@ -11,7 +11,7 @@ import (
 	"go.domanski.cloud/solarmac/internal/config"
 	"go.domanski.cloud/solarmac/internal/measurement"
 
-	"github.com/caseymrm/menuet"
+	"github.com/caseymrm/menuet/v2"
 )
 
 // MacMenuBar starts a ticker that periodically updates the menu bar with solar measurements.
