@@ -753,6 +753,50 @@ homeassistant:
 	}
 }
 
+func TestLoadScaleFactor(t *testing.T) {
+	cfg := mustLoad(t, `
+emoji:
+  ramps:
+    pv:
+      - { min: 12.5, emoji: "☀️" }
+      - { min: 0, emoji: "🌚" }
+homeassistant:
+  url: "http://ha:8123"
+  token: "t"
+  title:
+    - entity: sensor.haustechnik_pv_produktion
+      format: "%.2f kW"
+      scale: 0.001
+      ramp: pv
+`)
+
+	item := cfg.HomeAssistant.Title[0]
+	if item.Scale != 0.001 {
+		t.Errorf("Scale = %v, want 0.001", item.Scale)
+	}
+
+	// The ramp thresholds are written in the scaled unit, so 13000 W must reach the top.
+	if got := cfg.Renderer().Render(item.Style, "13000", "W"); got != "☀️ 13.00 kW" {
+		t.Errorf("Render = %q, want ☀️ 13.00 kW", got)
+	}
+}
+
+func TestScaleNeedsANumericFormat(t *testing.T) {
+	for _, format := range []string{"", "%s"} {
+		t.Run(format, func(t *testing.T) {
+			wantError(t, `
+homeassistant:
+  url: "http://ha:8123"
+  token: "t"
+  title:
+    - entity: sensor.x
+      format: "`+format+`"
+      scale: 0.001
+`, "scale needs a numeric format")
+		})
+	}
+}
+
 func TestLoadMissingFile(t *testing.T) {
 	_, err := Load(filepath.Join(t.TempDir(), "absent.yaml"))
 	if err == nil {

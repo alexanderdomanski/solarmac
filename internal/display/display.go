@@ -20,6 +20,12 @@ type Style struct {
 	Format string
 	// Ramp is the name of the emoji ramp to prefix, or empty for no emoji.
 	Ramp string
+	// Scale multiplies the value before it is formatted and before the ramp is
+	// consulted, which is how a watt sensor is shown in kilowatts. Zero means unset.
+	// Because the ramp sees the scaled value, its thresholds are written in the scaled
+	// unit — that is the only rule that keeps format and ramp talking about the same
+	// number.
+	Scale float64
 }
 
 // Step maps a lower bound to an emoji.
@@ -68,12 +74,18 @@ func (r Renderer) Render(style Style, raw, unit string) string {
 		return Unavailable
 	}
 
-	text, ok := format(style.Format, raw, unit)
+	value, numeric := scaled(raw, style.Scale)
+
+	text, ok := format(style.Format, raw, unit, value, numeric)
 	if !ok {
 		return Unavailable
 	}
 
-	emoji := r.emoji(style.Ramp, raw)
+	if !numeric {
+		return text
+	}
+
+	emoji := r.emoji(style.Ramp, value)
 	if emoji == "" {
 		return text
 	}
@@ -81,21 +93,30 @@ func (r Renderer) Render(style Style, raw, unit string) string {
 	return emoji + " " + text
 }
 
-// emoji resolves the named ramp for the given raw value.
-// It yields an empty string when emojis are off, the ramp is unknown,
-// the value is not numeric, or no step matches.
-func (r Renderer) emoji(name, raw string) string {
+// scaled parses raw and applies the scale factor. It reports false for text values,
+// which can neither be scaled nor rendered with a numeric verb.
+func scaled(raw string, scale float64) (float64, bool) {
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return 0, false
+	}
+
+	if scale != 0 && scale != 1 {
+		value *= scale
+	}
+
+	return value, true
+}
+
+// emoji resolves the named ramp for an already-scaled value.
+// It yields an empty string when emojis are off, the ramp is unknown, or no step matches.
+func (r Renderer) emoji(name string, value float64) string {
 	if !r.Enabled || name == "" {
 		return ""
 	}
 
 	ramp, ok := r.Ramps[name]
 	if !ok {
-		return ""
-	}
-
-	value, err := strconv.ParseFloat(raw, 64)
-	if err != nil {
 		return ""
 	}
 
@@ -113,12 +134,23 @@ func Renderable(f string) bool {
 	}
 }
 
-// format applies the printf format to raw, reporting false if raw does not fit the verb.
-func format(f, raw, unit string) (string, bool) {
+// Scalable reports whether a format string can consume a scaled number. A scale factor
+// on a format that shows the raw string would be silently ignored.
+func Scalable(f string) bool {
+	switch formatVerb(f) {
+	case verbFloat, verbOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// format applies the printf format. Numeric verbs use the scaled value; a string verb
+// and the empty format use raw, so a text state passes through untouched.
+func format(f, raw, unit string, value float64, numeric bool) (string, bool) {
 	switch formatVerb(f) {
 	case verbFloat:
-		value, err := strconv.ParseFloat(raw, 64)
-		if err != nil {
+		if !numeric {
 			return "", false
 		}
 		return fmt.Sprintf(f, value), true
@@ -129,8 +161,7 @@ func format(f, raw, unit string) (string, bool) {
 	case verbOther:
 		// Integer and similar verbs are rejected during config validation. Handle them
 		// defensively here so a direct API caller cannot produce printf error text.
-		value, err := strconv.ParseFloat(raw, 64)
-		if err != nil {
+		if !numeric {
 			return "", false
 		}
 		return fmt.Sprintf(f, int64(value)), true

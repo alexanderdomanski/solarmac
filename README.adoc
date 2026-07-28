@@ -176,6 +176,11 @@ Both sources share the same presentation fields:
 * `label` — the name shown in the dropdown. For Home Assistant it defaults to the
   entity's friendly name, then to its entity ID.
 * `ramp` — the name of an emoji ramp, or omitted for no emoji.
+* `scale` — a factor applied before formatting, for showing a watt sensor in kilowatts
+  (`scale: 0.001`) or for inverting a sign (`scale: -1`). It requires a numeric format,
+  since a raw string would ignore it. The ramp sees the scaled value, so its thresholds
+  are written in the scaled unit — otherwise format and ramp would describe different
+  numbers.
 
 == Emoji ramps
 

@@ -170,6 +170,89 @@ func TestRendererRender(t *testing.T) {
 	}
 }
 
+func TestRendererScale(t *testing.T) {
+	// A ramp in kilowatts, matching a scaled watt sensor.
+	kw := Renderer{Enabled: true, Ramps: map[string]Ramp{
+		"pv": {{Min: 12.5, Emoji: "☀️"}, {Min: 8.5, Emoji: "🌤️"}, {Min: 0, Emoji: "🌚"}},
+	}}
+
+	tests := []struct {
+		name     string
+		renderer Renderer
+		style    Style
+		raw      string
+		unit     string
+		want     string
+	}{
+		{
+			name:     "watts scaled to kilowatts",
+			renderer: kw,
+			style:    Style{Format: "%.2f kW", Scale: 0.001},
+			raw:      "11587.0",
+			unit:     "W",
+			want:     "11.59 kW",
+		},
+		{
+			name:     "the ramp sees the scaled value",
+			renderer: kw,
+			style:    Style{Format: "%.2f kW", Scale: 0.001, Ramp: "pv"},
+			raw:      "11587.0",
+			want:     "🌤️ 11.59 kW",
+		},
+		{
+			name:     "scaling can lift a value into the top step",
+			renderer: kw,
+			style:    Style{Format: "%.2f kW", Scale: 0.001, Ramp: "pv"},
+			raw:      "13000",
+			want:     "☀️ 13.00 kW",
+		},
+		{
+			name:     "scale one changes nothing",
+			renderer: kw,
+			style:    Style{Format: "%.0f W", Scale: 1},
+			raw:      "11587.0",
+			want:     "11587 W",
+		},
+		{
+			name:     "scale zero means unset and changes nothing",
+			renderer: kw,
+			style:    Style{Format: "%.0f W"},
+			raw:      "11587.0",
+			want:     "11587 W",
+		},
+		{
+			name:     "a negative scale inverts the sign",
+			renderer: kw,
+			style:    Style{Format: "%.2f kW", Scale: -0.001},
+			raw:      "9960",
+			want:     "-9.96 kW",
+		},
+		{
+			name:     "a text value cannot be scaled",
+			renderer: kw,
+			style:    Style{Format: "%.2f kW", Scale: 0.001},
+			raw:      "On-grid",
+			want:     Unavailable,
+		},
+		{
+			name:     "a string format ignores the scale and shows the raw state",
+			renderer: kw,
+			style:    Style{Format: "%s", Scale: 0.001},
+			raw:      "11587.0",
+			want:     "11587.0",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.renderer.Render(tt.style, tt.raw, tt.unit)
+			if got != tt.want {
+				t.Errorf("Render(%+v, %q) = %q, want %q", tt.style, tt.raw, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFormatVerb(t *testing.T) {
 	tests := []struct {
 		format string

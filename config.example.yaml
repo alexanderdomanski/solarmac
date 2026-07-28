@@ -58,6 +58,10 @@ homeassistant:
     - entity: sensor.haustechnik_pv_produktion
       format: "%.0f W"
       ramp: pv
+    # To show the same watt sensor in kilowatts, scale it and write the ramp thresholds
+    # in kilowatts too (12.5 / 8.5 / 4 / 1.5 / 0.1 / 0 for the ramp above):
+    #   format: "%.2f kW"
+    #   scale: 0.001
     - entity: sensor.haustechnik_pv_ertrag_heute
       format: "%.1f kWh"
 

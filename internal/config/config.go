@@ -514,6 +514,10 @@ func (c *Config) validateItem(item *Item, kind sourceKind, labelRequired bool) e
 	if item.Format != "" && !display.Renderable(item.Format) {
 		return fmt.Errorf("format %q needs exactly one float or string verb such as %%.0f or %%s", item.Format)
 	}
+	if item.Scale != 0 && !display.Scalable(item.Format) {
+		// Without a numeric verb the raw state is shown and the factor would vanish.
+		return fmt.Errorf("scale needs a numeric format such as %%.2f, got %q", item.Format)
+	}
 	if item.Ramp != "" {
 		if _, ok := c.Emoji.Ramps[item.Ramp]; !ok {
 			return fmt.Errorf("unknown emoji ramp %q", item.Ramp)
