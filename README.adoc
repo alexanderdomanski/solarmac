@@ -22,10 +22,34 @@ Home Assistant or scraped from an inverter's HTML status page.
 
 == Installation
 
+The menu bar has to run from inside a macOS `.app` bundle. macOS refuses
+`UNUserNotificationCenter` to a loose executable, and menuet initialises it during
+startup, so a bare binary aborts before the menu bar appears.
+
 [source,bash]
 ----
-go build -o solarmac ./cmd/solarmac
+task bundle     # builds Solarmac.app
+task run        # builds the bundle and launches it
+task install    # copies the bundle to ~/Applications
 ----
+
+Without Task:
+
+[source,bash]
+----
+mkdir -p Solarmac.app/Contents/MacOS
+go build -o Solarmac.app/Contents/MacOS/solarmac ./cmd/solarmac
+# plus a Contents/Info.plist carrying CFBundleIdentifier and CFBundleExecutable —
+# see the bundle task in Taskfile.yml for a working one
+./Solarmac.app/Contents/MacOS/solarmac
+----
+
+An unsigned bundle logs `Notification authorization error ... Code=1` once at startup.
+That is expected and harmless: notification permission needs a Developer ID signature,
+and solarmac never sends notifications.
+
+The `setup` subcommand needs no bundle, so `go build -o solarmac ./cmd/solarmac` followed
+by `./solarmac setup` is enough to write a configuration.
 
 == Getting started
 
@@ -54,7 +78,7 @@ Then start the application:
 
 [source,bash]
 ----
-./solarmac
+task run
 ----
 
 == Configuration
@@ -192,17 +216,19 @@ showing its last values.
 
 [source,bash]
 ----
-go build -o solarmac ./cmd/solarmac
-# or
-task build
+task bundle     # Solarmac.app, required to run the menu bar
+task build      # bare binary, enough for "solarmac setup" and for tests
 ----
 
 === Available Tasks
 
 Run `task` or `task --list` to see all available tasks:
 
-* `task build` - Build the application
-* `task run` - Build and run the application
+* `task bundle` - Build the .app bundle
+* `task run` - Build the bundle and launch it
+* `task build` - Build the bare binary
+* `task setup` - Run the configuration wizard
+* `task install` - Copy the bundle to ~/Applications
 * `task test` - Run all tests
 * `task test-cover` - Run tests with coverage report
 * `task lint` - Run linters (go vet, gofmt)
@@ -228,7 +254,7 @@ from a terminal:
 
 [source,bash]
 ----
-MENUET_SNAPSHOT_PATH=/tmp/menu.json MENUET_SNAPSHOT_DELAY=6s ./solarmac
+MENUET_SNAPSHOT_PATH=/tmp/menu.json MENUET_SNAPSHOT_DELAY=6s ./Solarmac.app/Contents/MacOS/solarmac
 ----
 
 === Project Structure

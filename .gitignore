@@ -3,6 +3,7 @@
 #
 # Binaries for programs and plugins
 /solarmac
+/Solarmac.app/
 *.exe
 *.exe~
 *.dll

@@ -1,5 +1,10 @@
 version: '3'
 
+vars:
+  APP: Solarmac
+  BUNDLE: Solarmac.app
+  IDENTIFIER: cloud.domanski.solarmac
+
 tasks:
   default:
     desc: Show available tasks
@@ -7,15 +12,59 @@ tasks:
       - task --list
 
   build:
-    desc: Build the application
+    desc: Build the application binary
     cmds:
       - go build -o solarmac ./cmd/solarmac
 
+  bundle:
+    desc: Build a minimal .app bundle
+    # macOS refuses UNUserNotificationCenter to a loose executable, and menuet
+    # initialises it unconditionally on startup. A bundle is therefore required to
+    # run the menu bar at all, not just to send notifications.
+    cmds:
+      - mkdir -p "{{.BUNDLE}}/Contents/MacOS"
+      - go build -o "{{.BUNDLE}}/Contents/MacOS/solarmac" ./cmd/solarmac
+      - |
+        cat > "{{.BUNDLE}}/Contents/Info.plist" <<PLIST
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>CFBundleExecutable</key>
+          <string>solarmac</string>
+          <key>CFBundleIdentifier</key>
+          <string>{{.IDENTIFIER}}</string>
+          <key>CFBundleName</key>
+          <string>{{.APP}}</string>
+          <key>CFBundleDisplayName</key>
+          <string>{{.APP}}</string>
+          <key>CFBundlePackageType</key>
+          <string>APPL</string>
+          <key>CFBundleShortVersionString</key>
+          <string>0.1</string>
+          <key>CFBundleInfoDictionaryVersion</key>
+          <string>6.0</string>
+          <key>LSUIElement</key>
+          <true/>
+          <key>NSHighResolutionCapable</key>
+          <true/>
+          <key>NSSupportsAutomaticGraphicsSwitching</key>
+          <true/>
+        </dict>
+        </plist>
+        PLIST
+
   run:
-    desc: Build and run the application
+    desc: Build the bundle and run it
+    deps: [bundle]
+    cmds:
+      - ./{{.BUNDLE}}/Contents/MacOS/solarmac
+
+  setup:
+    desc: Run the configuration wizard
     deps: [build]
     cmds:
-      - ./solarmac
+      - ./solarmac setup
 
   test:
     desc: Run all tests
@@ -44,6 +93,7 @@ tasks:
     desc: Clean build artifacts
     cmds:
       - rm -f solarmac
+      - rm -rf {{.BUNDLE}}
       - rm -f coverage.out coverage.html
 
   deps:
@@ -53,9 +103,15 @@ tasks:
       - go mod tidy
 
   install:
-    desc: Install the application
+    desc: Install the bundle into ~/Applications
+    # A bare "go install" binary can no longer run the menu bar, so installing means
+    # placing the bundle where macOS expects an application.
+    deps: [bundle]
     cmds:
-      - go install ./cmd/solarmac
+      - mkdir -p "$HOME/Applications"
+      - rm -rf "$HOME/Applications/{{.BUNDLE}}"
+      - cp -R "{{.BUNDLE}}" "$HOME/Applications/{{.BUNDLE}}"
+      - 'echo "Installed to $HOME/Applications/{{.BUNDLE}}"'
 
   check:
     desc: Run all checks (fmt, vet, test)
