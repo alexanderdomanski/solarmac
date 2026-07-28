@@ -4,6 +4,13 @@ github.com/caseymrm/askm
 # github.com/caseymrm/menuet/v2 v2.14.1
 ## explicit; go 1.13
 github.com/caseymrm/menuet/v2
+# github.com/coder/websocket v1.8.15
+## explicit; go 1.23
+github.com/coder/websocket
+github.com/coder/websocket/internal/bpool
+github.com/coder/websocket/internal/errd
+github.com/coder/websocket/internal/util
+github.com/coder/websocket/internal/wsjs
 # github.com/fsnotify/fsnotify v1.10.1
 ## explicit; go 1.23
 github.com/fsnotify/fsnotify

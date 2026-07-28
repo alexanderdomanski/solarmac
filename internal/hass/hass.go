@@ -27,6 +27,10 @@ type Client struct {
 	baseURL string
 	token   string
 	http    *http.Client
+
+	// OnMissing, if set, is called once per subscription with the entities Home
+	// Assistant does not know. See the OnMissing type for why this is needed.
+	OnMissing OnMissing
 }
 
 // New returns a Client for a Home Assistant base URL such as "http://192.168.13.10:8123".

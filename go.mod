@@ -4,6 +4,7 @@ go 1.25.0
 
 require (
 	github.com/caseymrm/menuet/v2 v2.14.1
+	github.com/coder/websocket v1.8.15
 	github.com/spf13/viper v1.21.0
 )
 
